@@ -1,0 +1,5 @@
+name: hopmate_workspace
+environment:
+  sdk: ^3.11.1
+workspace:
+  - packages/*

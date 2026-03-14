@@ -1,0 +1,24 @@
+# Secrets
+.env
+**/.env
+*.env
+
+# Dart/Flutter build artifacts
+build/
+.dart_tool/
+.packages
+*.g.dart
+*.freezed.dart
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# macOS
+.DS_Store
+
+# Flutter
+**/android/.gradle/
+**/ios/Pods/
+**/ios/.symlinks/

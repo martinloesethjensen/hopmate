@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  analyze-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: "3.11.1"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.41.4"
+          channel: stable
+
+      - name: Install dependencies
+        run: dart pub get
+
+      - name: Analyze shared
+        run: dart analyze packages/hopmate_shared
+
+      - name: Analyze server
+        run: dart analyze packages/hopmate_server
+
+      - name: Flutter analyze
+        working-directory: packages/hopmate_app
+        run: flutter analyze
+
+      - name: Flutter test
+        working-directory: packages/hopmate_app
+        run: flutter test

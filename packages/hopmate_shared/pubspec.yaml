@@ -1,0 +1,20 @@
+name: hopmate_shared
+description: A starting point for Dart libraries or applications.
+version: 1.0.0
+# repository: https://github.com/my_org/my_repo
+
+resolution: workspace
+
+environment:
+  sdk: ^3.11.1
+
+# Add regular dependencies here.
+dependencies:
+  freezed_annotation: ^3.1.0
+  json_annotation: ^4.11.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  build_runner: ^2.4.0
+  freezed: ^3.2.5
+  json_serializable: ^6.8.0
