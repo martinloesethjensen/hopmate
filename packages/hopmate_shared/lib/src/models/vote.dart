@@ -9,7 +9,7 @@ abstract class Vote with _$Vote {
     required String id,
     required String roomId,
     required String participantId,
-    required int bid,
+    required String beerId,
   }) = _Vote;
 
   factory Vote.fromJson(Map<String, dynamic> json) => _$VoteFromJson(json);

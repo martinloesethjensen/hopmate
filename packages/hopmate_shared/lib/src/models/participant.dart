@@ -9,7 +9,6 @@ abstract class Participant with _$Participant {
     required String id,
     required String roomId,
     required String displayName,
-    String? untappdUsername,
   }) = _Participant;
 
   factory Participant.fromJson(Map<String, dynamic> json) =>

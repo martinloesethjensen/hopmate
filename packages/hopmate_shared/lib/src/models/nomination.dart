@@ -9,12 +9,12 @@ abstract class Nomination with _$Nomination {
     required String id,
     required String roomId,
     required String nominatedBy,
-    required int bid,
+    required String beerId,
     required String beerName,
     String? beerStyle,
     double? abv,
-    double? rating,
-    String? labelUrl,
+    int? ibu,
+    String? brewerName,
   }) = _Nomination;
 
   factory Nomination.fromJson(Map<String, dynamic> json) =>

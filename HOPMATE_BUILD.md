@@ -1,7 +1,7 @@
 # HopMate — Claude Code Build Document
 
 > Real-time group beer voting app.
-> Stack: Flutter (Riverpod) · Dart Frog · Supabase · Untappd API · Anthropic API
+> Stack: Flutter (signals) · Dart Frog · PocketBase · catalog.beer API · Anthropic API
 >
 > Work through phases in order. After each phase, verify the checklist before continuing.
 > Each phase ends with the app in a runnable, testable state.
@@ -14,8 +14,8 @@
 - Flutter: `3.41.4` (stable)
 - Monorepo using **Dart pub workspaces** (no Melos)
 - All secrets live in `.env` files — never committed
-- Dart Frog backend proxies Untappd and Anthropic — Flutter never calls them directly
-- Supabase is the source of truth; WebSocket hub is in-memory (Dart Frog process)
+- Dart Frog backend proxies catalog.beer and Anthropic — Flutter never calls them directly
+- PocketBase is the source of truth; WebSocket hub is in-memory (Dart Frog process)
 - `signals` (^6.3.0) for all Flutter state — no BLoC, no Riverpod
 
 ### Workspace layout
@@ -27,8 +27,8 @@ hopmate/
 │   ├── hopmate_app/          # Flutter app
 │   ├── hopmate_server/       # Dart Frog backend
 │   └── hopmate_shared/       # shared Dart models (no Flutter deps)
-└── supabase/
-    └── migrations/           # SQL migration files
+└── pocketbase/
+    └── pb_migrations/        # PocketBase migration files
 ```
 
 Root `pubspec.yaml` SDK constraint and workspace glob (requires 3.11+):
@@ -73,71 +73,32 @@ workspace:
 
 ---
 
-## Phase 1 — Supabase schema & shared models
+## Phase 1 — PocketBase schema & shared models
 
 **Goal:** Database schema is live; Dart models match it exactly.
 
-### Supabase schema
+### PocketBase schema
 
-Create migration `supabase/migrations/001_initial.sql`:
+Create migration `pocketbase/pb_migrations/001_initial.js` defining four collections:
 
-```sql
--- Rooms
-create table rooms (
-  id uuid primary key default gen_random_uuid(),
-  code text unique not null,           -- 6-char human code e.g. "HOP42A"
-  host_user_id text not null,
-  status text not null default 'nominating', -- nominating | voting | closed
-  created_at timestamptz default now()
-);
+**rooms** — `code` (text, unique), `host_user_id` (text), `status` (text: nominating | voting | closed)
 
--- Participants (guest-friendly — no auth required)
-create table participants (
-  id uuid primary key default gen_random_uuid(),
-  room_id uuid references rooms(id) on delete cascade,
-  display_name text not null,
-  untappd_username text,               -- nullable; only if user connected Untappd
-  joined_at timestamptz default now()
-);
+**participants** — `room_id` (text), `display_name` (text)
 
--- Nominations
-create table nominations (
-  id uuid primary key default gen_random_uuid(),
-  room_id uuid references rooms(id) on delete cascade,
-  nominated_by uuid references participants(id),
-  bid bigint not null,                 -- Untappd beer ID
-  beer_name text not null,
-  beer_style text,
-  abv numeric(4,2),
-  rating numeric(3,2),
-  label_url text,
-  created_at timestamptz default now(),
-  unique(room_id, bid)
-);
+**nominations** — `room_id` (text), `nominated_by` (text), `beer_id` (text, unique with room_id), `beer_name` (text), `beer_style` (text, optional), `abv` (number, optional), `ibu` (number, optional), `brewer_name` (text, optional). Unique index on `(room_id, beer_id)`.
 
--- Votes (one vote per participant per room)
-create table votes (
-  id uuid primary key default gen_random_uuid(),
-  room_id uuid references rooms(id) on delete cascade,
-  participant_id uuid references participants(id),
-  bid bigint not null,
-  created_at timestamptz default now(),
-  unique(room_id, participant_id)      -- enforce single vote
-);
-```
+**votes** — `room_id` (text), `participant_id` (text), `beer_id` (text). Unique index on `(room_id, participant_id)` to enforce one vote per participant per room.
 
-Enable RLS on all tables. Write policies so that:
-- All reads are open (status = 'nominating' or 'voting' rooms are readable by anyone with the code)
-- All writes go through the Dart Frog backend using the **service role key** (Flutter never writes directly)
+All writes go through the Dart Frog backend using the superuser-authenticated PocketBase client; Flutter never writes directly.
 
 ### Shared models (`hopmate_shared`)
 
 Create freezed models mirroring every table:
 
 - [x] `Room` — id, code, hostUserId, status, createdAt
-- [x] `Participant` — id, roomId, displayName, untappdUsername
-- [x] `Nomination` — id, roomId, nominatedBy, bid, beerName, beerStyle, abv, rating, labelUrl
-- [x] `Vote` — id, roomId, participantId, bid
+- [x] `Participant` — id, roomId, displayName
+- [x] `Nomination` — id, roomId, nominatedBy, beerId, beerName, beerStyle?, abv?, ibu?, brewerName?
+- [x] `Vote` — id, roomId, participantId, beerId
 
 Create WebSocket event models (server → client):
 
@@ -145,17 +106,17 @@ Create WebSocket event models (server → client):
   - `RoomJoined` (participantId, displayName)
   - `RoomLeft` (participantId)
   - `BeerNominated` (nomination: Nomination)
-  - `BeerRetracted` (bid)
-  - `VoteCast` (bid, count)
-  - `VotingClosed` (winnerBid, winnerBeerName)
+  - `BeerRetracted` (beerId)
+  - `VoteCast` (beerId, count)
+  - `VotingClosed` (winnerBeerId, winnerBeerName)
 - [x] Run `build_runner` to generate `.freezed.dart` and `.g.dart` files
 - [x] Export everything from `lib/hopmate_shared.dart`
 
 ### Verify before continuing
 
-- [ ] Migration applied to Supabase project with no errors
-- [ ] All four tables visible in Supabase dashboard
-- [ ] RLS enabled on all tables; service role key bypasses it correctly
+- [x] Migration applied to PocketBase with no errors
+- [x] All four collections visible in PocketBase dashboard
+- [x] Superuser-authenticated client can read/write all collections
 - [x] `dart pub run build_runner build` in `hopmate_shared` exits clean
 - [x] `dart analyze hopmate_shared` reports zero issues
 
@@ -168,10 +129,10 @@ Create WebSocket event models (server → client):
 ### Environment variables (`.env` in `hopmate_server/`)
 
 ```
-SUPABASE_URL=
-SUPABASE_SERVICE_ROLE_KEY=
-UNTAPPD_CLIENT_ID=
-UNTAPPD_CLIENT_SECRET=
+PB_URL=
+PB_ADMIN_EMAIL=
+PB_ADMIN_PASSWORD=
+CATALOG_BEER_API_KEY=
 ANTHROPIC_API_KEY=
 ```
 
@@ -191,72 +152,93 @@ Register as a `RequestContext` value in middleware so routes can access it.
 
 ```
 POST   /rooms                          → create room, return Room JSON
-GET    /rooms/[code]                   → fetch room snapshot from Supabase
+GET    /rooms/[code]                   → fetch room snapshot from PocketBase
 WS     /rooms/[code]/ws               → join hub, stream WsEvents, handle ping/pong
 POST   /rooms/[code]/nominations       → insert nomination, broadcast BeerNominated
-DELETE /rooms/[code]/nominations/[bid] → delete nomination, broadcast BeerRetracted
+DELETE /rooms/[code]/nominations/[beerId] → delete nomination, broadcast BeerRetracted
 POST   /rooms/[code]/votes             → insert vote, broadcast VoteCast (tally only)
 POST   /rooms/[code]/close             → set status=closed, broadcast VotingClosed with winner
 ```
 
 ### Implementation notes
 
-- Room codes: generate 6-char alphanumeric, check uniqueness against Supabase before returning
+- Room codes: generate 6-char alphanumeric, check uniqueness against PocketBase before returning
 - WebSocket route: on connect, send full room snapshot as the first message so late joiners sync immediately
-- `VoteCast` broadcast must include only `{bid, count}` — never participant identity
-- `VotingClosed`: query `select bid, count(*) from votes where room_id=? group by bid order by count desc limit 1`
-- All Supabase writes use the service role key; reads can use the anon key
+- `VoteCast` broadcast must include only `{beerId, count}` — never participant identity
+- `VotingClosed`: query `pb.collection('votes').getList(filter: 'room_id = ...')`, group by `beerId` in Dart, return highest count
+- All PocketBase writes use the superuser-authenticated client; initialised once in middleware
 
 ### Verify before continuing
 
-- [ ] `POST /rooms` returns a room with a unique 6-char code
-- [ ] `GET /rooms/[code]` returns correct room state
-- [ ] Two `wscat` clients connected to same room both receive `BeerNominated` when a nomination is POSTed
-- [ ] `POST /rooms/[code]/votes` correctly enforces the unique constraint (second vote from same participant returns 409)
-- [ ] `POST /rooms/[code]/close` broadcasts `VotingClosed` with correct winner
-- [ ] `dart analyze hopmate_server` reports zero issues
+- [x] `POST /rooms` returns a room with a unique 6-char code
+- [x] `GET /rooms/[code]` returns correct room state
+- [x] Two `wscat` clients connected to same room both receive `BeerNominated` when a nomination is POSTed
+- [x] `POST /rooms/[code]/votes` correctly enforces the unique constraint (second vote from same participant returns 409)
+- [x] `POST /rooms/[code]/close` broadcasts `VotingClosed` with correct winner
+- [x] `dart analyze hopmate_server` reports zero issues
 
 ---
 
-## Phase 3 — Dart Frog: Untappd proxy routes
+## Phase 3 — Dart Frog: catalog.beer proxy routes
 
-**Goal:** Flutter can search and fetch beer data without ever holding Untappd credentials.
+**Goal:** Flutter can search and fetch beer data without ever holding catalog.beer credentials.
+
+### Account setup
+
+Create a free account at [catalog.beer](https://catalog.beer/signup) and verify your email to obtain an API key. The free tier provides 1,000 requests/month — sufficient for a hobby app with server-side caching. Store the key as `CATALOG_BEER_API_KEY` in `.env`.
+
+### Authentication
+
+catalog.beer uses HTTP Basic Auth with the API key as the username and no password:
+
+```
+Authorization: Basic base64_encode('YOUR_API_KEY:')
+```
+
+Build a helper in `lib/catalog_beer_client.dart` that sets this header on every request.
 
 ### Routes to implement
 
 ```
-GET /beers/search?q=[query]    → proxy to Untappd /v4/search/beer
-GET /beers/[bid]               → proxy to Untappd /v4/beer/info/[bid]?compact=true
-GET /beers/trending            → proxy to Untappd /v4/beer/trending
+GET /beers/search?q=[query]    → proxy to GET https://api.catalog.beer/beer/search?q=
+GET /beers/[beerId]            → proxy to GET https://api.catalog.beer/beer/{beer_id}
+GET /brewers/search?q=[query]  → proxy to GET https://api.catalog.beer/brewer/search?q=
+GET /brewers/[brewerId]/beers  → proxy to GET https://api.catalog.beer/brewer/{brewer_id}/beer
 ```
 
-### Response shape (normalised — strip raw Untappd noise)
+### Response shape (normalised — strip catalog.beer noise)
 
 ```json
 {
-  "bid": 17642,
-  "name": "Spontan Guava",
-  "brewery": "Mikkeller",
-  "style": "Lambic - Fruit",
-  "abv": 7.7,
-  "rating": 3.94,
-  "labelUrl": "https://..."
+  "beerId": "bc2170df-eef7-8f6b-205b-63cbfeb4a901",
+  "name": "Schooner Wet Hop",
+  "style": "Ale with Wet Hops",
+  "abv": 5.5,
+  "ibu": 25,
+  "description": "...",
+  "brewerName": "Ballast Point",
+  "brewerId": "e7fa4e64-a39e-fd06-f82a-37de2a7dfbda"
 }
 ```
 
+Note: catalog.beer does not provide community ratings or label art. The `description` field contains brewer tasting notes when available.
+
 ### Implementation notes
 
-- Pass `client_id` and `client_secret` as query params to Untappd (server-side only)
-- Set a custom `User-Agent` header as required by Untappd docs: `"HopMate (CLIENT_ID)"`
-- Cache trending results in memory for 10 minutes to stay well inside the 100 req/hr rate limit
-- Return 502 with a clear message if Untappd is unreachable
+- The beer search endpoint (`/beer/search`) returns full beer objects including nested brewer — no second request needed
+- Default `count=25` on search; pass through a `count` query param from the client if needed (max 100)
+- Cache `/beers/search` results in memory for 5 minutes per unique query string to preserve the 1,000 req/month limit
+- Monitor usage via `GET https://api.catalog.beer/usage/my-usage` — log a warning when `count` exceeds 800
+- Return 502 with a clear message if catalog.beer is unreachable
+- `CATALOG_BEER_API_KEY` must never appear in any Flutter source file or network request
 
 ### Verify before continuing
 
-- [ ] `GET /beers/search?q=mikkeller` returns a list of normalised beer objects
-- [ ] `GET /beers/[bid]` returns a single normalised beer object
-- [ ] `GET /beers/trending` returns results and a second call within 10 min does not hit Untappd again (check logs)
-- [ ] Untappd credentials are not present in any Flutter source file or network request
+- [ ] `GET /beers/search?q=ipa` returns a list of normalised beer objects with brewerName populated
+- [ ] `GET /beers/[beerId]` returns a single normalised beer object
+- [ ] `GET /brewers/search?q=stone` returns a list of brewers
+- [ ] A repeated identical search within 5 minutes does not trigger a second catalog.beer request (check server logs)
+- [ ] `CATALOG_BEER_API_KEY` is not present in any Flutter source file or outgoing Flutter network request
 
 ---
 
@@ -313,7 +295,7 @@ Create signals as top-level or class-level using `signal()` / `computed()` / `ef
 
 - [ ] Create `ApiClient` class in `hopmate_app/lib/core/api_client.dart`
   - Base URL from compile-time `--dart-define=API_BASE_URL=...`
-  - Methods: `createRoom`, `getRoom`, `addNomination`, `removeNomination`, `castVote`, `closeVoting`, `searchBeers`, `getBeer`, `getTrending`
+  - Methods: `createRoom`, `getRoom`, `addNomination`, `removeNomination`, `castVote`, `closeVoting`, `searchBeers`, `getBeer`, `searchBrewers`, `getBrewerBeers`
 - [ ] Create `WsClient` class managing WebSocket lifecycle
   - Reconnect with exponential backoff on unexpected disconnect
   - Send `ping` every 30s; close if `pong` not received within 5s
@@ -347,8 +329,8 @@ Body: { "participantIds": ["uuid", ...] }
 
 **Server logic:**
 
-1. For each participant with a linked `untappd_username`, call `/beers/search` with their recent check-in styles (or pass pre-fetched history from the client)
-2. Summarise the group's style distribution (e.g. "3× IPA, 2× Sour, 1× Stout")
+1. Fetch the nominations already in the room from PocketBase — this gives the group's expressed style preferences for the session (styles, ABVs)
+2. Summarise the style distribution (e.g. "3× IPA, 2× Sour, 1× Stout")
 3. Call Anthropic API with a structured prompt:
 
 ```
@@ -376,30 +358,9 @@ User: Group history: {summary}. Room is in {city if known}.
 
 ---
 
-## Phase 7 — Untappd OAuth (optional enhancement)
+## Phase 7 — OAuth / account linking (future)
 
-**Goal:** Users can connect their Untappd account to personalise recommendations and see which beers they've already tried.
-
-### Server routes
-
-```
-GET /auth/untappd               → redirect to Untappd OAuth URL
-GET /auth/untappd/callback      → exchange code for access token; store in Supabase participants table
-```
-
-### Flutter
-
-- [ ] "Connect Untappd" button on JoinRoomScreen / profile section
-- [ ] Opens an in-app WebView or `url_launcher` to `/auth/untappd`
-- [ ] After callback, server updates `participants.untappd_username`; WS event notifies client
-- [ ] In NominateScreen, beers the user has already tried are visually marked (e.g. a subtle checkmark)
-  - Achieved by comparing nomination `bid` against the user's `/v4/user/beers` list (fetched once on connect)
-
-### Verify before continuing
-
-- [ ] OAuth flow completes and `untappd_username` is populated in Supabase
-- [ ] Previously-tried beers are marked in the nomination list
-- [ ] Access token is stored server-side only; never sent to Flutter client
+**Goal:** Reserved for a future account-linking feature. No external auth provider is currently available given Untappd's API closure to hobbyists. This phase will be defined once an alternative is identified.
 
 ---
 
@@ -412,7 +373,7 @@ GET /auth/untappd/callback      → exchange code for access token; store in Sup
 - [ ] Add `Dockerfile` to `hopmate_server/`
 - [ ] Configure environment variables in Railway dashboard
 - [ ] Health check endpoint: `GET /health` → `{"status": "ok"}`
-- [ ] Rate limit `/beers/search` to 20 req/min per IP to protect Untappd quota
+- [ ] Rate limit `/beers/search` to 20 req/min per IP to protect the catalog.beer monthly quota
 - [ ] Enable CORS for the Flutter web origin
 
 ### Flutter web (GitHub Pages / Cloudflare Pages)
@@ -448,23 +409,23 @@ GET /auth/untappd/callback      → exchange code for access token; store in Sup
 | Package | Used in | Purpose |
 |---|---|---|
 | `dart_frog` | server | HTTP + WebSocket framework |
-| `supabase` | server | DB client (service role) |
-| `http` | server | Untappd + Anthropic HTTP calls |
+| `pocketbase` | server | DB client (superuser auth) |
+| `http` | server | catalog.beer + Anthropic HTTP calls |
 | `signals` / `signals_flutter` | app | State management (fine-grained reactivity) |
 | `go_router` | app | Navigation |
 | `freezed` | shared | Immutable models |
 | `json_serializable` | shared | JSON codegen |
 | `web_socket_channel` | app | WebSocket client |
-### Untappd API endpoints used
 
-| Endpoint | Route |
+### catalog.beer API endpoints used
+
+| Endpoint | Dart Frog route |
 |---|---|
-| `GET /v4/search/beer?q=` | `/beers/search` |
-| `GET /v4/beer/info/[bid]` | `/beers/[bid]` |
-| `GET /v4/beer/trending` | `/beers/trending` |
-| `GET /v4/oauth/authenticate` | `/auth/untappd` |
-| `GET /v4/oauth/authorize` | `/auth/untappd/callback` |
-| `GET /v4/user/beers` | server-side only, for AI recommendation |
+| `GET /beer/search?q=` | `/beers/search` |
+| `GET /beer/{beer_id}` | `/beers/[beerId]` |
+| `GET /brewer/search?q=` | `/brewers/search` |
+| `GET /brewer/{brewer_id}/beer` | `/brewers/[brewerId]/beers` |
+| `GET /usage/my-usage` | server-side monitoring only |
 
 ### WebSocket event reference
 
@@ -473,7 +434,7 @@ GET /auth/untappd/callback      → exchange code for access token; store in Sup
 | `room.joined` | S→C | Participant connects |
 | `room.left` | S→C | Participant disconnects |
 | `beer.nominated` | S→C | `POST /nominations` succeeds |
-| `beer.retracted` | S→C | `DELETE /nominations/[bid]` succeeds |
+| `beer.retracted` | S→C | `DELETE /nominations/[beerId]` succeeds |
 | `vote.cast` | S→C | `POST /votes` succeeds |
 | `voting.closed` | S→C | `POST /close` succeeds |
 | `ping` | C→S | Every 30s keepalive |
@@ -482,9 +443,9 @@ GET /auth/untappd/callback      → exchange code for access token; store in Sup
 
 | Variable | Used by |
 |---|---|
-| `SUPABASE_URL` | server |
-| `SUPABASE_SERVICE_ROLE_KEY` | server |
-| `UNTAPPD_CLIENT_ID` | server |
-| `UNTAPPD_CLIENT_SECRET` | server |
+| `PB_URL` | server |
+| `PB_ADMIN_EMAIL` | server |
+| `PB_ADMIN_PASSWORD` | server |
+| `CATALOG_BEER_API_KEY` | server |
 | `ANTHROPIC_API_KEY` | server |
 | `API_BASE_URL` | app (compile-time `--dart-define`) |

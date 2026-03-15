@@ -1,0 +1,23 @@
+meta {
+  name: Nominate Beer
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/rooms/{{room_code}}/nominations
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "nominatedBy": "{{participant_id}}",
+    "beerId": "{{beer_id}}",
+    "beerName": "Punk IPA",
+    "beerStyle": "IPA",
+    "abv": 5.6,
+    "ibu": 35,
+    "brewerName": "BrewDog"
+  }
+}

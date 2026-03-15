@@ -10,6 +10,13 @@ environment:
 
 dependencies:
   dart_frog: ^1.1.0
+  dart_frog_web_socket: ^1.0.3
+  dotenv: ^4.2.0
+  hopmate_shared:
+    path: ../hopmate_shared
+  http: ^1.2.0
+  pocketbase: ^0.23.2
+  web_socket_channel: ^3.0.0
 
 dev_dependencies:
   dart_frog_lint: ^0.1.0

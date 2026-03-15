@@ -21,16 +21,16 @@ sealed class WsEvent with _$WsEvent {
   }) = BeerNominated;
 
   const factory WsEvent.beerRetracted({
-    required int bid,
+    required String beerId,
   }) = BeerRetracted;
 
   const factory WsEvent.voteCast({
-    required int bid,
+    required String beerId,
     required int count,
   }) = VoteCast;
 
   const factory WsEvent.votingClosed({
-    required int winnerBid,
+    required String winnerBeerId,
     required String winnerBeerName,
   }) = VotingClosed;
 
