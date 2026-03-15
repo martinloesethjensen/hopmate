@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dart_frog/dart_frog.dart';
 import 'package:hopmate_server/hub.dart';
 import 'package:hopmate_shared/hopmate_shared.dart';
@@ -5,7 +7,7 @@ import 'package:pocketbase/pocketbase.dart';
 
 Future<Response> onRequest(RequestContext context, String code) async {
   if (context.request.method != HttpMethod.post) {
-    return Response(statusCode: 405);
+    return Response(statusCode: HttpStatus.methodNotAllowed);
   }
 
   final pb = context.read<PocketBase>();
@@ -16,7 +18,7 @@ Future<Response> onRequest(RequestContext context, String code) async {
     room = await pb.collection('rooms').getFirstListItem('code = "$code"');
   } on ClientException catch (e) {
     if (e.statusCode == 404) {
-      return Response(statusCode: 404, body: 'Room not found');
+      return Response(statusCode: HttpStatus.notFound, body: 'Room not found');
     }
     rethrow;
   }
@@ -30,7 +32,10 @@ Future<Response> onRequest(RequestContext context, String code) async {
       .getFullList(filter: 'room_id = "$roomId"');
 
   if (votes.isEmpty) {
-    return Response(statusCode: 422, body: 'No votes cast');
+    return Response(
+      statusCode: HttpStatus.unprocessableEntity,
+      body: 'No votes cast',
+    );
   }
 
   // Tally in Dart

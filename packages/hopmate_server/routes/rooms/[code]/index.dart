@@ -1,9 +1,11 @@
+import 'dart:io';
+
 import 'package:dart_frog/dart_frog.dart';
 import 'package:pocketbase/pocketbase.dart';
 
 Future<Response> onRequest(RequestContext context, String code) async {
   if (context.request.method != HttpMethod.get) {
-    return Response(statusCode: 405);
+    return Response(statusCode: HttpStatus.methodNotAllowed);
   }
 
   final pb = context.read<PocketBase>();
@@ -13,7 +15,7 @@ Future<Response> onRequest(RequestContext context, String code) async {
     room = await pb.collection('rooms').getFirstListItem('code = "$code"');
   } on ClientException catch (e) {
     if (e.statusCode == 404) {
-      return Response(statusCode: 404, body: 'Room not found');
+      return Response(statusCode: HttpStatus.notFound, body: 'Room not found');
     }
     rethrow;
   }

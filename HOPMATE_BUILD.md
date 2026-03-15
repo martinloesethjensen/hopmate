@@ -13,7 +13,7 @@
 - Dart SDK: `^3.11.1`
 - Flutter: `3.41.4` (stable)
 - Monorepo using **Dart pub workspaces** (no Melos)
-- All secrets live in `.env` files — never committed
+- All secrets live in environment variables — never committed; use a `.env` file locally and `export` vars before running `dart_frog dev` (server reads via `Platform.environment`, no dotenv package)
 - Dart Frog backend proxies catalog.beer and Anthropic — Flutter never calls them directly
 - PocketBase is the source of truth; WebSocket hub is in-memory (Dart Frog process)
 - `signals` (^6.3.0) for all Flutter state — no BLoC, no Riverpod
@@ -39,6 +39,137 @@ environment:
   sdk: ^3.11.1
 workspace:
   - packages/*
+```
+
+### Flutter app architecture
+
+Follows [Flutter's official app architecture recommendations](https://docs.flutter.dev/app-architecture/recommendations): **MVVM** with a **data layer** (Repository + Service), **unidirectional data flow**, and **dependency injection** via the `provider` package.
+
+#### Layers
+
+| Layer | Responsibility | Key types |
+|---|---|---|
+| **Data** | External I/O, caching, persistence | `*Service`, `*Repository` |
+| **Domain** | Business rules, cross-repository orchestration | `*UseCase` |
+| **UI** | Render state, handle input | `*Screen` (View), `*ViewModel` |
+
+Rules:
+- Data flows **down**: Repository → UseCase → ViewModel → Screen. Commands flow **up**: Screen → ViewModel → UseCase → Repository.
+- Screens are dumb — no business logic, no direct repository or use case access.
+- ViewModels call use cases (not repositories directly) when a use case exists; otherwise call repositories directly.
+- A use case is warranted when: (a) multiple repositories/services must be coordinated, or (b) a non-trivial business rule applies. Don't create a use case for simple CRUD delegation.
+- Repositories are **abstract classes** with a real implementation; this enables fakes in tests.
+- Use cases are plain Dart classes — no signals, no Flutter dependencies.
+- No global singletons in UI code — inject dependencies via `provider` at the widget tree root.
+
+#### hopmate_app folder structure
+
+```
+lib/
+├── main.dart
+├── app.dart                    # MaterialApp + go_router + provider setup
+├── data/
+│   ├── services/
+│   │   ├── api_service.dart    # HTTP calls to Dart Frog backend
+│   │   └── ws_service.dart     # WebSocket lifecycle
+│   └── repositories/
+│       ├── room_repository.dart
+│       ├── beer_repository.dart
+│       └── vote_repository.dart
+├── domain/
+│   └── use_cases/
+│       ├── create_room_use_case.dart   # RoomRepository + WsService
+│       ├── join_room_use_case.dart     # RoomRepository + WsService
+│       ├── nominate_beer_use_case.dart # RoomRepository + BeerRepository
+│       └── cast_vote_use_case.dart     # VoteRepository (enforces one-vote rule)
+└── ui/
+    ├── core/                   # Shared widgets (AppButton, etc.)
+    └── screens/
+        ├── home/
+        │   ├── home_screen.dart
+        │   └── home_viewmodel.dart
+        ├── create_room/
+        │   ├── create_room_screen.dart
+        │   └── create_room_viewmodel.dart
+        ├── join_room/
+        │   ├── join_room_screen.dart
+        │   └── join_room_viewmodel.dart
+        ├── lobby/
+        │   ├── lobby_screen.dart
+        │   └── lobby_viewmodel.dart
+        ├── nominate/
+        │   ├── nominate_screen.dart
+        │   └── nominate_viewmodel.dart
+        ├── vote/
+        │   ├── vote_screen.dart
+        │   └── vote_viewmodel.dart
+        └── result/
+            ├── result_screen.dart
+            └── result_viewmodel.dart
+```
+
+#### Naming conventions
+
+```
+HomeScreen              // View — extends StatelessWidget, uses Watch
+HomeViewModel           // ViewModel — plain Dart class, exposes signals
+RoomRepository          // Abstract repository class
+RoomRepositoryImpl      // Concrete implementation
+ApiService              // HTTP service (talks to Dart Frog)
+WsService               // WebSocket service
+CreateRoomUseCase       // Use case — plain Dart class, no Flutter imports
+```
+
+#### Use case pattern
+
+Use cases are plain Dart classes with a single `call()` method. They orchestrate repositories and services, enforcing business rules that cross layers.
+
+```dart
+class CreateRoomUseCase {
+  final RoomRepository _roomRepository;
+  final WsService _wsService;
+  CreateRoomUseCase(this._roomRepository, this._wsService);
+
+  /// Creates a room, stores the host participant, and opens the WS connection.
+  Future<Room> call(String displayName) async {
+    final room = await _roomRepository.createRoom(displayName);
+    await _wsService.connect(room.code);
+    return room;
+  }
+}
+```
+
+#### ViewModel pattern (with signals)
+
+ViewModels call use cases for cross-cutting operations, or repositories directly for simple reads.
+
+```dart
+class CreateRoomViewModel {
+  final CreateRoomUseCase _createRoomUseCase;
+  CreateRoomViewModel(this._createRoomUseCase);
+
+  final isLoading = signal(false);
+  final error = signal<String?>(null);
+
+  Future<Room?> createRoom(String displayName) async {
+    isLoading.value = true;
+    error.value = null;
+    try {
+      return await _createRoomUseCase(displayName);
+    } catch (e) {
+      error.value = e.toString();
+      return null;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+}
+```
+
+Screens receive a ViewModel via `context.read<CreateRoomViewModel>()` and use `Watch` for surgical rebuilds:
+
+```dart
+Watch((context) => isLoading.value ? CircularProgressIndicator() : ...)
 ```
 
 ---
@@ -234,77 +365,108 @@ Note: catalog.beer does not provide community ratings or label art. The `descrip
 
 ### Verify before continuing
 
-- [ ] `GET /beers/search?q=ipa` returns a list of normalised beer objects with brewerName populated
-- [ ] `GET /beers/[beerId]` returns a single normalised beer object
-- [ ] `GET /brewers/search?q=stone` returns a list of brewers
-- [ ] A repeated identical search within 5 minutes does not trigger a second catalog.beer request (check server logs)
-- [ ] `CATALOG_BEER_API_KEY` is not present in any Flutter source file or outgoing Flutter network request
+- [x] `GET /beers/search?q=ipa` returns a list of normalised beer objects with brewerName populated
+- [x] `GET /beers/[beerId]` returns a single normalised beer object
+- [x] `GET /brewers/search?q=stone` returns a list of brewers
+- [x] A repeated identical search within 5 minutes does not trigger a second catalog.beer request (check server logs)
+- [x] `CATALOG_BEER_API_KEY` is not present in any Flutter source file or outgoing Flutter network request
 
 ---
 
 ## Phase 4 — Flutter: navigation & room flow screens
 
-**Goal:** App has working screens for the full session lifecycle; no real data yet (mocked).
+**Goal:** App has working screens for the full session lifecycle; no real data yet (mocked). Architecture scaffolding follows MVVM + data layer conventions defined above.
 
 ### Navigation (go_router)
 
 ```
 /                          → HomeScreen
 /room/create               → CreateRoomScreen
-/room/join                 → JoinRoomScreen  
+/room/join                 → JoinRoomScreen
 /room/:code/lobby          → LobbyScreen     (host waits for guests)
 /room/:code/nominate       → NominateScreen  (search + nominate beers)
 /room/:code/vote           → VoteScreen      (tap to vote)
 /room/:code/result         → ResultScreen    (winner reveal)
 ```
 
+### Data layer scaffold (stub implementations — no real HTTP yet)
+
+- [ ] `lib/data/services/api_service.dart` — abstract class with all method signatures; `FakeApiService` implementation returning hardcoded data
+- [ ] `lib/data/services/ws_service.dart` — abstract class; `FakeWsService` emitting no events
+- [ ] `lib/data/repositories/room_repository.dart` — abstract + `RoomRepositoryImpl(ApiService)`
+- [ ] `lib/data/repositories/beer_repository.dart` — abstract + `BeerRepositoryImpl(ApiService)`
+- [ ] `lib/data/repositories/vote_repository.dart` — abstract + `VoteRepositoryImpl(ApiService)`
+
+### Domain layer scaffold (use cases)
+
+Use cases are plain Dart classes with no Flutter imports. Stub them with fake behaviour for now — the same fakes used in repositories flow through.
+
+- [ ] `CreateRoomUseCase(RoomRepository, WsService)` — calls `createRoom()` then `wsService.connect(code)`; returns the created `Room`
+- [ ] `JoinRoomUseCase(RoomRepository, WsService)` — calls `joinRoom()` then `wsService.connect(code)`; returns the joined `Room` with local `Participant`
+- [ ] `NominateBeerUseCase(RoomRepository, BeerRepository)` — fetches full beer details from `BeerRepository.getBeer()`, then calls `RoomRepository.addNomination()`; ensures beer data is always complete before nominating
+- [ ] `CastVoteUseCase(VoteRepository)` — enforces the one-vote-per-participant rule (throws if `hasVoted`); calls `VoteRepository.castVote()`
+
+### ViewModels to scaffold
+
+Each ViewModel is a plain Dart class injected via `provider`. It calls use cases for cross-cutting operations and repositories directly for simple reads. Use fake data for now.
+
+- [ ] `HomeViewModel` — no state needed beyond navigation triggers
+- [ ] `CreateRoomViewModel(CreateRoomUseCase)` — `displayName` signal, `createRoom()` command
+- [ ] `JoinRoomViewModel(JoinRoomUseCase)` — `displayName` + `roomCode` signals, `joinRoom()` command
+- [ ] `LobbyViewModel(RoomRepository)` — `room` signal, `participants` signal (list), `startVoting()` command (host only); listens to WS events for participant join/leave
+- [ ] `NominateViewModel(NominateBeerUseCase, BeerRepository)` — `searchQuery` signal, `searchResults` computed signal, `nominations` signal, `nominate(beerId)` / `retract(beerId)` commands
+- [ ] `VoteViewModel(CastVoteUseCase)` — `nominations` signal, `hasVoted` signal, `castVote(beerId)` command
+- [ ] `ResultViewModel` — `winner` signal populated from `VotingClosed` WS event or passed via route extra
+
+Wire all use cases, repositories, and ViewModels into `MultiProvider` in `app.dart`.
+
 ### Screens — UI only, mocked data acceptable in this phase
 
 - [ ] **HomeScreen** — two CTAs: "Start a session" / "Join with code"
-- [ ] **CreateRoomScreen** — display name entry → calls `POST /rooms` → navigates to LobbyScreen
-- [ ] **JoinRoomScreen** — display name + 6-char code entry → joins room → navigates to NominateScreen
-- [ ] **LobbyScreen** — shows room code (large, copyable), participant list from WS, "Start voting" button (host only)
+- [ ] **CreateRoomScreen** — display name entry → `CreateRoomViewModel.createRoom()` → navigate to LobbyScreen
+- [ ] **JoinRoomScreen** — display name + 6-char code entry → `JoinRoomViewModel.joinRoom()` → navigate to NominateScreen
+- [ ] **LobbyScreen** — shows room code (large, copyable), participant list, "Start voting" button (host only)
 - [ ] **NominateScreen** — search field → beer results list → tap to nominate → nominated beers shown at bottom
-- [ ] **VoteScreen** — list of nominated beers with art and info → tap one to vote (one tap, locked in)
-- [ ] **ResultScreen** — winner beer displayed with confetti or simple highlight; option to start new round or exit
+- [ ] **VoteScreen** — list of nominated beers with info → tap one to vote (one tap, locked in)
+- [ ] **ResultScreen** — winner beer displayed with simple highlight; option to start new round or exit
 
-### Signals to scaffold
-
-Create signals as top-level or class-level using `signal()` / `computed()` / `effect()`:
-
-- [ ] `roomSignal` — `Signal<Room?>` holding current room state
-- [ ] `participantSignal` — `Signal<Participant?>` holding local identity
-- [ ] `nominationsSignal` — `Signal<List<Nomination>>` for the current room
-- [ ] `wsEventsSignal` — `Signal<WsEvent?>` updated as events arrive from the WebSocket
-- [ ] `beerSearchSignal` — `Signal<String>` for the search query; `computed` async result derived from it
-- [ ] Use `SignalsMixin` on stateful widgets and `Watch` for surgical sub-tree rebuilds where needed
+All screens use `Watch(...)` for signal-driven rebuilds. No logic beyond simple conditionals, animation, and routing in widget classes.
 
 ### Verify before continuing
 
 - [ ] Can navigate the full flow: Home → Create → Lobby → Nominate → Vote → Result
 - [ ] `flutter analyze` reports zero issues
 - [ ] No hardcoded strings — use a simple `AppStrings` constants class
+- [ ] No repository or service calls made directly from widget `build` methods
 
 ---
 
 ## Phase 5 — Flutter: wire up real server data
 
-**Goal:** All screens talk to the real Dart Frog backend; WebSocket events update UI live.
+**Goal:** Swap fake service/repository implementations for real ones; WebSocket events update UI live. No ViewModel or Screen changes required beyond wiring.
 
-### Tasks
+### Data layer — replace fakes with real implementations
 
-- [ ] Create `ApiClient` class in `hopmate_app/lib/core/api_client.dart`
+- [ ] `ApiServiceImpl` in `lib/data/services/api_service.dart`
   - Base URL from compile-time `--dart-define=API_BASE_URL=...`
   - Methods: `createRoom`, `getRoom`, `addNomination`, `removeNomination`, `castVote`, `closeVoting`, `searchBeers`, `getBeer`, `searchBrewers`, `getBrewerBeers`
-- [ ] Create `WsClient` class managing WebSocket lifecycle
+  - Returns domain model types from `hopmate_shared`; throws typed exceptions on non-2xx
+- [ ] `WsServiceImpl` in `lib/data/services/ws_service.dart`
+  - Manages WebSocket connection lifecycle
   - Reconnect with exponential backoff on unexpected disconnect
   - Send `ping` every 30s; close if `pong` not received within 5s
-- [ ] Wire `wsEventsSignal` to `WsClient` — on each incoming `WsEvent`, update `wsEventsSignal.value`; use `effect()` to react and update `nominationsSignal` / `roomSignal` accordingly
-- [ ] `NominateScreen`: `beerSearchSignal` drives search query; results are a `computed` that calls `/beers/search` and returns a `Future` — use `Watch` to rebuild the results list surgically
-- [ ] `VoteScreen`: vote action calls `POST /rooms/[code]/votes`; vote count updates live via WS
-- [ ] `LobbyScreen`: participant list updates live via `RoomJoined` / `RoomLeft` events
-- [ ] `ResultScreen`: populated from `VotingClosed` WS event payload
-- [ ] Show loading states and error messages throughout — no silent failures
+  - Exposes `Stream<WsEvent>` for repositories to subscribe to
+- [ ] Swap `FakeApiService` / `FakeWsService` for real implementations in `app.dart` `MultiProvider`
+
+### Repository, use case & ViewModel wiring
+
+- [ ] `RoomRepositoryImpl` — exposes `Stream<WsEvent>` from `WsServiceImpl`; `LobbyViewModel` subscribes via `effect()` to update `participants` on `RoomJoined`/`RoomLeft`; `ResultViewModel` updates `winner` on `VotingClosed`
+- [ ] `BeerRepositoryImpl` — `NominateViewModel.searchResults` computed signal calls `searchBeers`; caches last query result to avoid redundant requests
+- [ ] `VoteRepositoryImpl` — on `VoteCast` WS event updates vote counts in `VoteViewModel.nominations`
+- [ ] `CreateRoomUseCase` / `JoinRoomUseCase` — now call real `WsServiceImpl.connect()` instead of no-op fake
+- [ ] `NominateBeerUseCase` — fetches real beer from `BeerRepositoryImpl` before creating nomination
+- [ ] `CastVoteUseCase` — reads `VoteViewModel.hasVoted` state; guard remains the same, now backed by real network call
+- [ ] All ViewModels: replace hardcoded/mocked values with real use case / repository calls; propagate `isLoading` and `error` signals throughout
 
 ### Verify before continuing
 
@@ -312,7 +474,8 @@ Create signals as top-level or class-level using `signal()` / `computed()` / `ef
 - [ ] Beer nominated on device A appears on device B within ~500ms
 - [ ] Vote cast on device A updates count on device B in real time
 - [ ] Host closes voting on device A; both devices navigate to ResultScreen showing the same winner
-- [ ] Disconnect device B's network; reconnect — WsClient reconnects and re-syncs state
+- [ ] Disconnect device B's network; reconnect — `WsServiceImpl` reconnects and re-syncs state
+- [ ] No repository or service classes imported directly in any Screen widget
 
 ---
 
@@ -346,8 +509,8 @@ User: Group history: {summary}. Room is in {city if known}.
 
 ### Flutter
 
-- [ ] "Surprise us" button in NominateScreen (visible to host only)
-- [ ] Calls `POST /rooms/[code]/recommend`
+- [ ] `RecommendBeersUseCase(RoomRepository, BeerRepository)` — calls `POST /rooms/[code]/recommend`, then for each returned `searchQuery` pre-fetches results via `BeerRepository.searchBeers()`; returns `List<BeerSuggestion>` ready to display
+- [ ] "Surprise us" button in NominateScreen (visible to host only) calls `NominateViewModel.loadRecommendations()` which delegates to `RecommendBeersUseCase`
 - [ ] Displays returned suggestions as tappable chips that pre-fill the search field
 
 ### Verify before continuing
@@ -411,8 +574,9 @@ User: Group history: {summary}. Room is in {city if known}.
 | `dart_frog` | server | HTTP + WebSocket framework |
 | `pocketbase` | server | DB client (superuser auth) |
 | `http` | server | catalog.beer + Anthropic HTTP calls |
-| `signals` / `signals_flutter` | app | State management (fine-grained reactivity) |
+| `signals` / `signals_flutter` | app | State management in ViewModels (fine-grained reactivity) |
 | `go_router` | app | Navigation |
+| `provider` | app | Dependency injection (ViewModels, Repositories, Services) |
 | `freezed` | shared | Immutable models |
 | `json_serializable` | shared | JSON codegen |
 | `web_socket_channel` | app | WebSocket client |

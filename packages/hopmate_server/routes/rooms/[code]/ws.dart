@@ -12,23 +12,26 @@ FutureOr<Response> onRequest(RequestContext context, String code) {
   final hub = context.read<RoomHub>();
 
   return webSocketHandler((WebSocketChannel channel, String? protocol) {
-    final participantId =
-        context.request.uri.queryParameters['participantId'];
+    final participantId = context.request.uri.queryParameters['participantId'];
 
     hub.join(code, channel);
     unawaited(_sendSnapshot(pb, code, channel));
 
     if (participantId != null) {
       unawaited(
-        pb.collection('participants').getOne(participantId).then((p) {
-          hub.broadcast(
-            code,
-            WsEvent.roomJoined(
-              participantId: participantId,
-              displayName: p.get<String>('display_name'),
-            ),
-          );
-        }).catchError((_) {}),
+        pb
+            .collection('participants')
+            .getOne(participantId)
+            .then((p) {
+              hub.broadcast(
+                code,
+                WsEvent.roomJoined(
+                  participantId: participantId,
+                  displayName: p.get<String>('display_name'),
+                ),
+              );
+            })
+            .catchError((_) {}),
       );
     }
 

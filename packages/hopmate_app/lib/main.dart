@@ -15,9 +15,7 @@ class HopMateApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFF4A020)),
         useMaterial3: true,
       ),
-      home: const Scaffold(
-        body: Center(child: Text('HopMate')),
-      ),
+      home: const Scaffold(body: Center(child: Text('HopMate'))),
     );
   }
 }

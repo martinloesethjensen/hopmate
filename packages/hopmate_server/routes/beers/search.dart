@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dart_frog/dart_frog.dart';
 import 'package:hopmate_server/catalog_beer_client.dart';
@@ -6,12 +7,12 @@ import 'package:hopmate_server/search_cache.dart';
 
 Future<Response> onRequest(RequestContext context) async {
   if (context.request.method != HttpMethod.get) {
-    return Response(statusCode: 405);
+    return Response(statusCode: HttpStatus.methodNotAllowed);
   }
 
   final q = context.request.uri.queryParameters['q']?.trim() ?? '';
   if (q.isEmpty) {
-    return Response(statusCode: 400, body: 'q is required');
+    return Response(statusCode: HttpStatus.badRequest, body: 'q is required');
   }
 
   final countParam = context.request.uri.queryParameters['count'];
@@ -19,10 +20,11 @@ Future<Response> onRequest(RequestContext context) async {
 
   final cacheKey = '$q:$count';
   final cached = SearchCache.instance.get(cacheKey);
-  if (cached != null) {
+
+  if (cached != null && cached.isNotEmpty) {
     return Response(
       body: jsonEncode(cached),
-      headers: {'Content-Type': 'application/json'},
+      headers: {HttpHeaders.contentTypeHeader: ContentType.json.mimeType},
     );
   }
 
@@ -31,11 +33,11 @@ Future<Response> onRequest(RequestContext context) async {
     SearchCache.instance.set(cacheKey, results);
     return Response(
       body: jsonEncode(results),
-      headers: {'Content-Type': 'application/json'},
+      headers: {HttpHeaders.contentTypeHeader: ContentType.json.mimeType},
     );
   } on CatalogBeerException catch (e) {
     return Response(
-      statusCode: 502,
+      statusCode: HttpStatus.badGateway,
       body: 'catalog.beer error: ${e.message}',
     );
   }
