@@ -391,53 +391,53 @@ Note: catalog.beer does not provide community ratings or label art. The `descrip
 
 ### Data layer scaffold (stub implementations — no real HTTP yet)
 
-- [ ] `lib/data/services/api_service.dart` — abstract class with all method signatures; `FakeApiService` implementation returning hardcoded data
-- [ ] `lib/data/services/ws_service.dart` — abstract class; `FakeWsService` emitting no events
-- [ ] `lib/data/repositories/room_repository.dart` — abstract + `RoomRepositoryImpl(ApiService)`
-- [ ] `lib/data/repositories/beer_repository.dart` — abstract + `BeerRepositoryImpl(ApiService)`
-- [ ] `lib/data/repositories/vote_repository.dart` — abstract + `VoteRepositoryImpl(ApiService)`
+- [x] `lib/data/services/api_service.dart` — abstract class with all method signatures; `FakeApiService` implementation returning hardcoded data
+- [x] `lib/data/services/ws_service.dart` — abstract class; `FakeWsService` emitting no events
+- [x] `lib/data/repositories/room_repository.dart` — abstract + `RoomRepositoryImpl(ApiService)`
+- [x] `lib/data/repositories/beer_repository.dart` — abstract + `BeerRepositoryImpl(ApiService)`
+- [x] `lib/data/repositories/vote_repository.dart` — abstract + `VoteRepositoryImpl(ApiService)`
 
 ### Domain layer scaffold (use cases)
 
 Use cases are plain Dart classes with no Flutter imports. Stub them with fake behaviour for now — the same fakes used in repositories flow through.
 
-- [ ] `CreateRoomUseCase(RoomRepository, WsService)` — calls `createRoom()` then `wsService.connect(code)`; returns the created `Room`
-- [ ] `JoinRoomUseCase(RoomRepository, WsService)` — calls `joinRoom()` then `wsService.connect(code)`; returns the joined `Room` with local `Participant`
-- [ ] `NominateBeerUseCase(RoomRepository, BeerRepository)` — fetches full beer details from `BeerRepository.getBeer()`, then calls `RoomRepository.addNomination()`; ensures beer data is always complete before nominating
-- [ ] `CastVoteUseCase(VoteRepository)` — enforces the one-vote-per-participant rule (throws if `hasVoted`); calls `VoteRepository.castVote()`
+- [x] `CreateRoomUseCase(RoomRepository, WsService)` — calls `createRoom()` then `wsService.connect(code)`; returns the created `Room`
+- [x] `JoinRoomUseCase(RoomRepository, WsService)` — calls `joinRoom()` then `wsService.connect(code)`; returns the joined `Room` with local `Participant`
+- [x] `NominateBeerUseCase(RoomRepository, BeerRepository)` — fetches full beer details from `BeerRepository.getBeer()`, then calls `RoomRepository.addNomination()`; ensures beer data is always complete before nominating
+- [x] `CastVoteUseCase(VoteRepository)` — enforces the one-vote-per-participant rule (throws if `hasVoted`); calls `VoteRepository.castVote()`
 
 ### ViewModels to scaffold
 
 Each ViewModel is a plain Dart class injected via `provider`. It calls use cases for cross-cutting operations and repositories directly for simple reads. Use fake data for now.
 
-- [ ] `HomeViewModel` — no state needed beyond navigation triggers
-- [ ] `CreateRoomViewModel(CreateRoomUseCase)` — `displayName` signal, `createRoom()` command
-- [ ] `JoinRoomViewModel(JoinRoomUseCase)` — `displayName` + `roomCode` signals, `joinRoom()` command
-- [ ] `LobbyViewModel(RoomRepository)` — `room` signal, `participants` signal (list), `startVoting()` command (host only); listens to WS events for participant join/leave
-- [ ] `NominateViewModel(NominateBeerUseCase, BeerRepository)` — `searchQuery` signal, `searchResults` computed signal, `nominations` signal, `nominate(beerId)` / `retract(beerId)` commands
-- [ ] `VoteViewModel(CastVoteUseCase)` — `nominations` signal, `hasVoted` signal, `castVote(beerId)` command
-- [ ] `ResultViewModel` — `winner` signal populated from `VotingClosed` WS event or passed via route extra
+- [x] `HomeViewModel` — no state needed beyond navigation triggers
+- [x] `CreateRoomViewModel(CreateRoomUseCase)` — `displayName` signal, `createRoom()` command
+- [x] `JoinRoomViewModel(JoinRoomUseCase)` — `displayName` + `roomCode` signals, `joinRoom()` command
+- [x] `LobbyViewModel(RoomRepository)` — `room` signal, `participants` signal (list), `startVoting()` command (host only); listens to WS events for participant join/leave
+- [x] `NominateViewModel(NominateBeerUseCase, BeerRepository)` — `searchQuery` signal, `searchResults` computed signal, `nominations` signal, `nominate(beerId)` / `retract(beerId)` commands
+- [x] `VoteViewModel(CastVoteUseCase)` — `nominations` signal, `hasVoted` signal, `castVote(beerId)` command
+- [x] `ResultViewModel` — `winner` signal populated from `VotingClosed` WS event or passed via route extra
 
 Wire all use cases, repositories, and ViewModels into `MultiProvider` in `app.dart`.
 
 ### Screens — UI only, mocked data acceptable in this phase
 
-- [ ] **HomeScreen** — two CTAs: "Start a session" / "Join with code"
-- [ ] **CreateRoomScreen** — display name entry → `CreateRoomViewModel.createRoom()` → navigate to LobbyScreen
-- [ ] **JoinRoomScreen** — display name + 6-char code entry → `JoinRoomViewModel.joinRoom()` → navigate to NominateScreen
-- [ ] **LobbyScreen** — shows room code (large, copyable), participant list, "Start voting" button (host only)
-- [ ] **NominateScreen** — search field → beer results list → tap to nominate → nominated beers shown at bottom
-- [ ] **VoteScreen** — list of nominated beers with info → tap one to vote (one tap, locked in)
-- [ ] **ResultScreen** — winner beer displayed with simple highlight; option to start new round or exit
+- [x] **HomeScreen** — two CTAs: "Start a session" / "Join with code"
+- [x] **CreateRoomScreen** — display name entry → `CreateRoomViewModel.createRoom()` → navigate to LobbyScreen
+- [x] **JoinRoomScreen** — display name + 6-char code entry → `JoinRoomViewModel.joinRoom()` → navigate to NominateScreen
+- [x] **LobbyScreen** — shows room code (large, copyable), participant list, "Start voting" button (host only)
+- [x] **NominateScreen** — search field → beer results list → tap to nominate → nominated beers shown at bottom
+- [x] **VoteScreen** — list of nominated beers with info → tap one to vote (one tap, locked in)
+- [x] **ResultScreen** — winner beer displayed with simple highlight; option to start new round or exit
 
 All screens use `Watch(...)` for signal-driven rebuilds. No logic beyond simple conditionals, animation, and routing in widget classes.
 
 ### Verify before continuing
 
-- [ ] Can navigate the full flow: Home → Create → Lobby → Nominate → Vote → Result
-- [ ] `flutter analyze` reports zero issues
-- [ ] No hardcoded strings — use a simple `AppStrings` constants class
-- [ ] No repository or service calls made directly from widget `build` methods
+- [x] Can navigate the full flow: Home → Create → Lobby → Nominate → Vote → Result
+- [x] `flutter analyze` reports zero issues
+- [x] No hardcoded strings — use a simple `AppStrings` constants class
+- [x] No repository or service calls made directly from widget `build` methods
 
 ---
 
@@ -447,26 +447,26 @@ All screens use `Watch(...)` for signal-driven rebuilds. No logic beyond simple 
 
 ### Data layer — replace fakes with real implementations
 
-- [ ] `ApiServiceImpl` in `lib/data/services/api_service.dart`
+- [x] `ApiServiceImpl` in `lib/data/services/api_service.dart`
   - Base URL from compile-time `--dart-define=API_BASE_URL=...`
   - Methods: `createRoom`, `getRoom`, `addNomination`, `removeNomination`, `castVote`, `closeVoting`, `searchBeers`, `getBeer`, `searchBrewers`, `getBrewerBeers`
   - Returns domain model types from `hopmate_shared`; throws typed exceptions on non-2xx
-- [ ] `WsServiceImpl` in `lib/data/services/ws_service.dart`
+- [x] `WsServiceImpl` in `lib/data/services/ws_service.dart`
   - Manages WebSocket connection lifecycle
   - Reconnect with exponential backoff on unexpected disconnect
   - Send `ping` every 30s; close if `pong` not received within 5s
   - Exposes `Stream<WsEvent>` for repositories to subscribe to
-- [ ] Swap `FakeApiService` / `FakeWsService` for real implementations in `app.dart` `MultiProvider`
+- [x] Swap `FakeApiService` / `FakeWsService` for real implementations in `app.dart` `MultiProvider`
 
 ### Repository, use case & ViewModel wiring
 
-- [ ] `RoomRepositoryImpl` — exposes `Stream<WsEvent>` from `WsServiceImpl`; `LobbyViewModel` subscribes via `effect()` to update `participants` on `RoomJoined`/`RoomLeft`; `ResultViewModel` updates `winner` on `VotingClosed`
-- [ ] `BeerRepositoryImpl` — `NominateViewModel.searchResults` computed signal calls `searchBeers`; caches last query result to avoid redundant requests
-- [ ] `VoteRepositoryImpl` — on `VoteCast` WS event updates vote counts in `VoteViewModel.nominations`
-- [ ] `CreateRoomUseCase` / `JoinRoomUseCase` — now call real `WsServiceImpl.connect()` instead of no-op fake
-- [ ] `NominateBeerUseCase` — fetches real beer from `BeerRepositoryImpl` before creating nomination
-- [ ] `CastVoteUseCase` — reads `VoteViewModel.hasVoted` state; guard remains the same, now backed by real network call
-- [ ] All ViewModels: replace hardcoded/mocked values with real use case / repository calls; propagate `isLoading` and `error` signals throughout
+- [x] `RoomRepositoryImpl` — exposes `Stream<WsEvent>` from `WsServiceImpl`; `LobbyViewModel` subscribes via `effect()` to update `participants` on `RoomJoined`/`RoomLeft`; `ResultViewModel` updates `winner` on `VotingClosed`
+- [x] `BeerRepositoryImpl` — `NominateViewModel.searchResults` computed signal calls `searchBeers`; caches last query result to avoid redundant requests
+- [x] `VoteRepositoryImpl` — on `VoteCast` WS event updates vote counts in `VoteViewModel.nominations`
+- [x] `CreateRoomUseCase` / `JoinRoomUseCase` — now call real `WsServiceImpl.connect()` instead of no-op fake
+- [x] `NominateBeerUseCase` — fetches real beer from `BeerRepositoryImpl` before creating nomination
+- [x] `CastVoteUseCase` — reads `VoteViewModel.hasVoted` state; guard remains the same, now backed by real network call
+- [x] All ViewModels: replace hardcoded/mocked values with real use case / repository calls; propagate `isLoading` and `error` signals throughout
 
 ### Verify before continuing
 
