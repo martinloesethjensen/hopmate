@@ -5,16 +5,17 @@ class CastVoteUseCase {
 
   CastVoteUseCase(this._voteRepository);
 
-  /// Casts a vote. Throws [StateError] if the participant has already voted.
+  /// Casts votes for one or more beers. Throws [ArgumentError] if beerIds is empty.
   Future<void> call({
     required String roomCode,
     required String participantId,
-    required String beerId,
-    required bool hasVoted,
+    required List<String> beerIds,
   }) async {
-    if (hasVoted) {
-      throw StateError('Participant has already voted in this room.');
+    if (beerIds.isEmpty) {
+      throw ArgumentError('Must select at least one beer to vote.');
     }
-    await _voteRepository.castVote(roomCode, participantId, beerId);
+    for (final beerId in beerIds) {
+      await _voteRepository.castVote(roomCode, participantId, beerId);
+    }
   }
 }

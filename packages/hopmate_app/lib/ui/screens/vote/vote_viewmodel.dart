@@ -21,6 +21,7 @@ class VoteViewModel {
 
   final nominations = signal<List<Nomination>>([]);
   final voteCounts = signal<Map<String, int>>({});
+  final selectedBeerIds = signal<Set<String>>({});
   final hasVoted = signal(false);
   final isHost = signal(false);
   final isLoading = signal(false);
@@ -65,15 +66,26 @@ class VoteViewModel {
     }
   }
 
-  Future<void> castVote(String beerId) async {
+  void toggleBeer(String beerId) {
+    if (hasVoted.value) return;
+    final current = Set<String>.from(selectedBeerIds.value);
+    if (current.contains(beerId)) {
+      current.remove(beerId);
+    } else {
+      current.add(beerId);
+    }
+    selectedBeerIds.value = current;
+  }
+
+  Future<void> submitVotes() async {
+    if (hasVoted.value || selectedBeerIds.value.isEmpty) return;
     isLoading.value = true;
     error.value = null;
     try {
       await _castVoteUseCase(
         roomCode: roomCode,
         participantId: participantId,
-        beerId: beerId,
-        hasVoted: hasVoted.value,
+        beerIds: selectedBeerIds.value.toList(),
       );
       hasVoted.value = true;
     } catch (e) {

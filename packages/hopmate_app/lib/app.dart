@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:hopmate_shared/hopmate_shared.dart';
 import 'package:provider/provider.dart';
 
@@ -161,13 +162,20 @@ class HopMateApp extends StatelessWidget {
           update: (_, uc, _) => JoinRoomViewModel(uc),
         ),
       ],
-      child: MaterialApp.router(
+      child: ShadApp.router(
         title: AppStrings.appTitle,
-        theme: ThemeData(
+        theme: ShadThemeData(
+          brightness: Brightness.light,
+          colorScheme: const ShadZincColorScheme.light(),
+        ),
+        darkTheme: ShadThemeData(
+          brightness: Brightness.dark,
+          colorScheme: const ShadZincColorScheme.dark(),
+        ),
+        materialThemeBuilder: (context, theme) => theme.copyWith(
           colorScheme: ColorScheme.fromSeed(
             seedColor: const Color(0xFFF4A020),
           ),
-          useMaterial3: true,
         ),
         routerConfig: _router,
       ),
